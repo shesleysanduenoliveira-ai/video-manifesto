@@ -1,0 +1,10 @@
+{
+  "name": "video-manifesto",
+  "version": "1.0.0",
+  "description": "Cria vídeos manifesto de marca com texto, personagem, luz e cortes na batida, direto no Claude Code.",
+  "author": { "name": "Shesley Oliveira" },
+  "homepage": "https://github.com/shesleysanduenoliveira-ai/video-manifesto",
+  "repository": "https://github.com/shesleysanduenoliveira-ai/video-manifesto",
+  "license": "MIT",
+  "keywords": ["video", "motion", "manifesto", "marca", "hip-hop"]
+}

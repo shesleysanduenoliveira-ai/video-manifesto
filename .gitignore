@@ -1,0 +1,9 @@
+node_modules/
+quadros/
+*.wav
+*.mp3
+projeto.json
+folha.jpg
+previa.mp4
+__pycache__/
+.DS_Store

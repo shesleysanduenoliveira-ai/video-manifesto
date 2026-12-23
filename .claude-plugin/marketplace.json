@@ -1,0 +1,8 @@
+{
+  "name": "shesley-oliveira",
+  "owner": { "name": "Shesley Oliveira" },
+  "metadata": { "description": "Skills de vídeo e marca do Shesley Oliveira." },
+  "plugins": [
+    { "name": "video-manifesto", "source": "./", "description": "Cria vídeos manifesto de marca com texto, personagem, luz e cortes na batida." }
+  ]
+}

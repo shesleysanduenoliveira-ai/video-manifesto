@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// Vídeo manifesto: um comando só para criar, conferir e renderizar. Rode sem nada para ver a ajuda.
+import {spawn,spawnSync} from 'node:child_process';import {readFileSync,writeFileSync,mkdirSync,rmSync,existsSync,cpSync,readdirSync} from 'node:fs';import path from 'node:path';import os from 'node:os';import {fileURLToPath,pathToFileURL} from 'node:url';
+const aqui=path.dirname(fileURLToPath(import.meta.url)),args=process.argv.slice(2),opt=(n,d)=>{const i=args.indexOf('--'+n);if(i<0)return d;const v=args[i+1];args.splice(i,2);return v};
+const ABAS=Math.max(1,Number(opt('abas',Math.min(4,Math.max(1,os.cpus().length>>2))))),SAIDA=opt('saida','video.mp4');const [modo,arg]=args,sleep=m=>new Promise(r=>setTimeout(r,m));
+const morre=m=>{console.error('\n✗ '+m+'\n');process.exit(1)};
+const roda=(c,a)=>{try{return spawnSync(c,a,{encoding:'utf8'})}catch{return{status:1}}};
+const python=()=>['python3','python','py'].find(p=>roda(p,['-c','import numpy,scipy']).status===0);
+function chrome(){const l=[process.env.CHROME_PATH];if(process.platform==='win32')for(const b of[process.env.PROGRAMFILES,process.env['PROGRAMFILES(X86)'],process.env.LOCALAPPDATA])b&&l.push(b+'/Google/Chrome/Application/chrome.exe',b+'/Microsoft/Edge/Application/msedge.exe');
+ else if(process.platform==='darwin')l.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Applications/Chromium.app/Contents/MacOS/Chromium','/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge');else l.push('/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser','/snap/bin/chromium');return l.find(p=>p&&existsSync(p))}
+let tmp;
+async function aba(k){const dir=path.join(tmp,'c'+k),exe=chrome();if(!exe)throw Error('não achei o Google Chrome. Instale, ou aponte o caminho em CHROME_PATH');
+ const gpu={win32:['--use-angle=d3d11'],darwin:['--use-angle=metal']}[process.platform]||[];const ch=spawn(exe,['--headless=new','--remote-debugging-port=0','--user-data-dir='+dir,'--no-first-run','--allow-file-access-from-files','--ignore-gpu-blocklist',...gpu,...(process.env.CHROME_ARGS?.split(' ')||[]),'about:blank'],{stdio:'ignore'});
+ try{let a;for(let i=0;i<150&&!a;i++){try{const porta=readFileSync(dir+'/DevToolsActivePort','utf8').split('\n')[0];a=(await(await fetch(`http://127.0.0.1:${porta}/json/list`)).json()).find(t=>t.type==='page')}catch{}if(!a)await sleep(200)}
+ if(!a)throw Error('o Chrome não abriu');const ws=new WebSocket(a.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r));let id=0;const P=new Map();ws.addEventListener('message',e=>{const m=JSON.parse(e.data);P.get(m.id)?.(m);P.delete(m.id)});
+ const send=(method,params={})=>new Promise(r=>{const i=++id;P.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});const ev=async x=>{const r=await send('Runtime.evaluate',{expression:x,returnByValue:true});if(r.result?.exceptionDetails)throw Error(x+' → '+(r.result.exceptionDetails.exception?.description||'erro').slice(0,400));return r.result.result.value};
+ await send('Page.navigate',{url:pathToFileURL(aqui+'/base.html').href});for(let i=0;;i++){await sleep(150);const p=await ev('window.PRONTO').catch(()=>0);if(p===1)break;if(p||i>200)throw Error('a cena não carregou. '+(p||'tempo esgotado'))}return{ev,fim:()=>{ws.close();ch.kill()}}}catch(e){ch.kill();throw e}}
+const jpg=u=>Buffer.from(u.slice(23),'base64'),NL=String.fromCharCode(10);
+async function dados(p){writeFileSync(aqui+'/projeto.json',await p.ev('JSON.stringify({total:TOTAL,musica:ROTEIRO.musica,sons:SONS})'));const av=await p.ev('conferir()');av.forEach(a=>console.log('⚠ '+a));if(!av.length)console.log('✓ textos, contas e cores conferidos');return av}
+async function quadros(lista){const p=await aba(0);try{const d=aqui+'/quadros';rmSync(d,{recursive:true,force:true});mkdirSync(d,{recursive:true});await dados(p);
+ const tot=await p.ev('TOTAL'),CH=[1,1.8,2.7,4.4,5.9,7.9,8.4,10.9,12.4,13.3,14,15.1,16.1,16.8,18.5,19.6,20.55,21.6,22.7,24.7,28.2,28.85,29.7,30.3,31.5,32.05,33,34.7,35.5,37,38.6,39.7,40.7,42,44],ts=lista?lista.split(',').map(Number):await p.ev(`${JSON.stringify(CH)}.map(t=>mapa(t,1))`);
+ let i=0;for(const t of ts)writeFileSync(`${d}/${String(i++).padStart(2,'0')}.jpg`,jpg(await p.ev(`quadro(${Math.min(t,tot-.02)})`)));
+ const col=Math.min(4,ts.length),lin=Math.ceil(ts.length/col);spawnSync('ffmpeg',['-v','error','-y','-framerate','1','-i',d+'/%02d.jpg','-vf',`scale=480:-1,tile=${col}x${lin}:padding=6`,'-frames:v','1',aqui+'/folha.jpg'],{stdio:'inherit'});console.log(`✓ ${ts.length} quadros em quadros/ e todos juntos em folha.jpg`)}finally{p.fim()}}
+async function som(){const p=await aba(0);try{await dados(p)}finally{p.fim()}const py=python();if(!py)throw Error('falta Python com numpy e scipy. Rode: node manifesto.mjs verificar');if(spawnSync(py,[aqui+'/som.py'],{stdio:'inherit',cwd:aqui}).status!==0)throw Error('o som não foi gerado')}
+async function imagem(fps,saida,larg){const ps=[];for(let i=0;i<ABAS;i++)ps.push(await aba(i));const tot=Math.round(await ps[0].ev('TOTAL')*fps),t0=Date.now();let feitos=0,ultimo=0;
+ try{await Promise.all(ps.map(async(p,k)=>{const a=Math.floor(tot*k/ABAS),b=Math.floor(tot*(k+1)/ABAS),ff=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate',fps,'-i','-','-vf',`scale=${larg}:-2:out_color_matrix=bt709:out_range=tv,format=yuv420p`,'-c:v','libx264','-preset','veryfast','-crf',larg<1920?'23':'16','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',`${tmp}/${k}.mp4`],{stdio:['pipe','inherit','inherit']});const fim=new Promise((r,j)=>ff.on('close',c=>c?j(Error('o ffmpeg parou')):r()));fim.catch(()=>{});ff.stdin.on('error',()=>{});
+  for(let i=a;i<b;i++){if(!ff.stdin.write(jpg(await p.ev(`quadro(${i/fps})`))))await Promise.race([new Promise(r=>ff.stdin.once('drain',r)),fim]);const pc=Math.floor(++feitos/tot*10)*10;if(pc>ultimo){ultimo=pc;console.log(`  ${pc}%  ${((Date.now()-t0)/1000)|0} s`)}}ff.stdin.end();await fim}))}finally{ps.forEach(p=>p.fim())}
+ writeFileSync(tmp+'/l.txt',ps.map((_,k)=>`file '${k}.mp4'`).join(NL));const r=spawnSync('ffmpeg',['-v','error','-y','-f','concat','-i',tmp+'/l.txt','-i',aqui+'/som.wav','-map','0:v','-map','1:a','-c:v','copy','-c:a','aac','-b:a','256k','-shortest','-movflags','+faststart',path.resolve(aqui,saida)],{stdio:'inherit'});if(r.status)throw Error('não consegui juntar vídeo e som');console.log(`✓ ${saida} pronto (${tot} quadros em ${((Date.now()-t0)/1000)|0} s)`)}
+function verificar(){let ok=true;const l=(c,n,dica)=>{console.log((c?'✓ ':'✗ ')+n+(c?'':'\n    '+dica));ok&&=!!c};const W=process.platform==='win32',Mc=process.platform==='darwin',ff=W?'winget install Gyan.FFmpeg':Mc?'brew install ffmpeg':'sudo apt install ffmpeg';
+ l(Number(process.versions.node.split('.')[0])>=22,'Node '+process.versions.node,'precisa da versão 22 ou mais nova: '+(W?'winget install OpenJS.NodeJS.LTS':Mc?'brew install node':'https://nodejs.org'));l(roda('ffmpeg',['-version']).status===0,'ffmpeg',ff);l(roda('ffprobe',['-version']).status===0,'ffprobe',ff);l(chrome(),'Google Chrome','instale em https://www.google.com/chrome ou defina CHROME_PATH');
+ l(python(),'Python com numpy e scipy',(W?'winget install Python.Python.3.12':Mc?'brew install python':'sudo apt install python3 python3-pip')+'   e depois   '+(W?'python -m pip install numpy scipy':'python3 -m pip install numpy scipy'));console.log(ok?'\nTudo certo. Pode criar o primeiro vídeo.':'\nInstale o que está com ✗, abra um terminal novo e rode de novo.');return ok}
+function novo(d){if(!d)morre('diga a pasta: node manifesto.mjs novo minha-pasta');const p=path.resolve(d);if(existsSync(p)&&readdirSync(p).length)morre('a pasta já existe e não está vazia: '+p);mkdirSync(p,{recursive:true});for(const f of['roteiro.js','cena.js','motor.js','base.html','manifesto.mjs','som.py','grade.py','secoes.py','img','fonts','musica'])cpSync(path.join(aqui,f),path.join(p,f),{recursive:true});console.log(`✓ projeto criado em ${p}\n  1. edite roteiro.js\n  2. node manifesto.mjs quadros\n  3. node manifesto.mjs previa\n  4. node manifesto.mjs video`)}
+const AJUDA=`Vídeo manifesto
+
+  node manifesto.mjs verificar          confere se o computador tem tudo
+  node manifesto.mjs novo <pasta>       cria um projeto
+  node manifesto.mjs quadros [1.2,4]    quadros parados + folha.jpg (sem tempos, pega os momentos-chave)
+  node manifesto.mjs som                gera só o som (som.wav)
+  node manifesto.mjs previa             vídeo leve, para aprovar (previa.mp4)
+  node manifesto.mjs video [fps]        vídeo final em 1080p, 60 quadros por segundo
+
+  --abas 2          quantas janelas do Chrome trabalham juntas (menos = mais leve)
+  --saida nome.mp4  nome do vídeo final`;
+if(!modo||/ajuda|help/.test(modo)){console.log(AJUDA);process.exit(0)}if(modo==='verificar')process.exit(verificar()?0:1);if(modo==='novo'){novo(arg);process.exit(0)}
+tmp=path.join(os.tmpdir(),'manifesto-'+process.pid);mkdirSync(tmp,{recursive:true});let cod=0;
+try{if(modo==='quadros')await quadros(arg);else if(modo==='som')await som();else if(modo==='previa'){await som();await imagem(20,'previa.mp4',960)}else if(modo==='video'){await som();await imagem(Number(arg||60),SAIDA,1920)}else throw Error('não conheço o comando "'+modo+'". Rode sem nada para ver a ajuda')}catch(e){console.error('\n✗ '+e.message+'\n');cod=1}
+await sleep(400);try{rmSync(tmp,{recursive:true,force:true,maxRetries:5})}catch{}process.exit(cod)
